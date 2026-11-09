@@ -41,7 +41,10 @@ class FileManager:
             
             # Preferencias de conexión y hardware
             "demo_mode": True,
+            "demo_moves_motor": False,
             "gpib_id": "24",
+            "safe_v_min": -2.0,
+            "safe_v_max": 5.0,
             "baud": "9600",
             "termination": "\\r\\n",
             "term_route": "Front (FRONT)",
@@ -51,7 +54,7 @@ class FileManager:
             "sensor": "BPW20RF",
             "last_calib": "2026-04-09",
             "remind_days": 10,
-            "motor_steps_rev": 3200,   
+            "motor_steps_rev": 800,   
             "graph_polarity": "Direct (PV - Quadrant I)",
             "strict_validation": True,
             "lang": "Español",

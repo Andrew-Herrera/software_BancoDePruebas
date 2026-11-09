@@ -2,7 +2,7 @@
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTabWidget, QWidget, 
     QFormLayout, QComboBox, QCheckBox, QLineEdit, QPushButton,
-    QMessageBox
+    QMessageBox,QLabel
 )
 from presentation.touch_keyboard import TouchKeyboard
 
@@ -32,6 +32,8 @@ class ConfigDialog(QDialog):
         f_hw = QFormLayout(self.tab_hw)
         self.cb_demo = QCheckBox("Modo Simulación (Demo Mode)")
         self.cb_demo.stateChanged.connect(self._on_demo_toggled) # Evento para la casilla
+        self.cb_demo_motor = QCheckBox("Permitir mover el motor en Modo Demo")
+        self.cb_demo_motor.setStyleSheet("margin-left: 20px; color: #757575;")
         
         self.txt_gpib = self._create_input("10")
         
@@ -52,6 +54,7 @@ class ConfigDialog(QDialog):
         self.btn_connect.clicked.connect(self._test_hardware_connection) # Acción conectada
         
         f_hw.addRow(self.cb_demo)
+        f_hw.addRow(self.cb_demo_motor)
         f_hw.addRow("Dirección GPIB:", self.txt_gpib)
         f_hw.addRow("Baudrate:", self.cb_baud)
         f_hw.addRow("Terminación SCPI:", self.cb_term)
@@ -81,7 +84,7 @@ class ConfigDialog(QDialog):
         f_metro.addWidget(self.btn_calib)
         self.tabs.addTab(self.tab_metro, "Metrología")
 
-        # --- Tab 3: Calibración Óptica (Eje Z) ---
+       # --- Tab 3: Calibración Óptica (Eje Z) ---
         self.tab_cnc = QWidget()
         f_cnc = QFormLayout(self.tab_cnc)
         
@@ -91,27 +94,46 @@ class ConfigDialog(QDialog):
         box_jog = QHBoxLayout()
         self.btn_z_up = QPushButton("▲ Acercar (Subir)")
         self.btn_z_down = QPushButton("▼ Alejar (Bajar)")
-        self.btn_z_up.clicked.connect(lambda: self._motor_jog(50))
-        self.btn_z_down.clicked.connect(lambda: self._motor_jog(-50))
+        
+        # Lógica para mantener presionado (QTimer)
+        from PySide6.QtCore import QTimer
+        self.jog_timer = QTimer(self)
+        self.jog_timer.setInterval(100) # Se ejecuta cada 100 milisegundos
+        self.jog_timer.timeout.connect(self._do_jog_step)
+        self.current_jog_dir = None
+
+        self.btn_z_up.pressed.connect(lambda: self._start_jog(1))
+        self.btn_z_up.released.connect(self._stop_jog)
+        self.btn_z_down.pressed.connect(lambda: self._start_jog(-1))
+        self.btn_z_down.released.connect(self._stop_jog)
+        
         box_jog.addWidget(self.btn_z_down)
         box_jog.addWidget(self.btn_z_up)
         
-        self.txt_z_focus = self._create_input("0")
-        self.txt_motor_steps = self._create_input("3200")
-        self.btn_save_z = QPushButton("Guardar Posición Actual como Z max")
+        # Etiqueta en vivo y campo protegido
+        self.lbl_live_z = QLabel("Posición en vivo: 0 pasos")
+        self.lbl_live_z.setStyleSheet("font-weight: bold; color: #1976D2;")
+        
+        self.txt_motor_steps = self._create_input("800") 
+        
+        # El campo de Z focal ahora es SOLO de lectura
+        self.txt_z_focus = QLineEdit("0")
+        self.txt_z_focus.setReadOnly(True)
+        self.txt_z_focus.setStyleSheet("background-color: #e0e0e0; color: #424242; font-weight: bold;")
+        
+        self.btn_save_z = QPushButton("Guardar Posición Actual como Z máximo")
         self.btn_save_z.clicked.connect(self._save_current_z)
         
-        # NUEVO: Selector de método de calibración
         self.cb_calib_mode = QComboBox()
         self.cb_calib_mode.addItems(["Tabla (Interpolación)", "Ecuación (FHL-102)"])
         
         f_cnc.addRow(self.btn_home)
-        f_cnc.addRow("Control Manual Z:", box_jog)
+        f_cnc.addRow("Control Manual Z (Mantener presionado):", box_jog)
+        f_cnc.addRow("", self.lbl_live_z) # Muestra la posición actual
         f_cnc.addRow("Pasos por revolución (Micropasos):", self.txt_motor_steps)
         f_cnc.addRow("Z focal guardado (pasos):", self.txt_z_focus)
-        f_cnc.addRow("Modo de Irradiancia:", self.cb_calib_mode) # Añadido a la vista
+        f_cnc.addRow("Modo de Irradiancia:", self.cb_calib_mode) 
         f_cnc.addRow(self.btn_save_z)
-        
         self.tabs.addTab(self.tab_cnc, "Óptica CNC")
 
         # --- Tab 4: UI & Preferencias ---
@@ -146,6 +168,23 @@ class ConfigDialog(QDialog):
         btn_layout.addWidget(self.btn_save)
         btn_layout.addWidget(self.btn_cancel)
         main_layout.addLayout(btn_layout)
+
+        # --- Tab 5: Límites de Seguridad (NUEVO) ---
+        self.tab_safety = QWidget()
+        f_safety = QFormLayout(self.tab_safety)
+        
+        lbl_info = QLabel("Define los límites máximos permitidos de voltaje para proteger las celdas.\nSi se intenta un barrido fuera de este rango, el sistema abortará.")
+        lbl_info.setStyleSheet("color: #D32F2F; font-weight: bold; margin-bottom: 10px;")
+        
+        self.txt_safe_vmin = self._create_input("-2.0")
+        self.txt_safe_vmax = self._create_input("5.0")
+        
+        f_safety.addRow(lbl_info)
+        f_safety.addRow("Voltaje Mínimo Permitido [V]:", self.txt_safe_vmin)
+        f_safety.addRow("Voltaje Máximo Permitido [V]:", self.txt_safe_vmax)
+        
+        self.tabs.addTab(self.tab_safety, "Seguridad y Límites")
+        # ---------------------------------------------
 
     def _create_input(self, text: str, mode: str = "numeric") -> QLineEdit:
         line = QLineEdit(text)
@@ -205,6 +244,7 @@ class ConfigDialog(QDialog):
 
     def _load_config_values(self):
         self.cb_demo.setChecked(self.config.get("demo_mode", True))
+        self.cb_demo_motor.setChecked(self.config.get("demo_moves_motor", False))
         self.txt_gpib.setText(str(self.config.get("gpib_id", "10")))
         self.cb_baud.setCurrentText(str(self.config.get("baud", "9600")))
         self.cb_term.setCurrentText(self.config.get("termination", "\\r\\n"))
@@ -220,6 +260,9 @@ class ConfigDialog(QDialog):
         self.txt_z_focus.setText(str(self.config.get("z_focus", 0)))
         self.txt_motor_steps.setText(str(self.config.get("motor_steps_rev", 3200)))
         self.cb_calib_mode.setCurrentText(self.config.get("calib_mode", "Tabla (Interpolación)"))
+
+        self.txt_safe_vmin.setText(str(self.config.get("safe_v_min", -2.0)))
+        self.txt_safe_vmax.setText(str(self.config.get("safe_v_max", 5.0)))
         
         self.cb_lang.setCurrentText(self.config.get("lang", "Español"))
         self.cb_dark.setChecked(self.config.get("dark_mode", True))
@@ -227,6 +270,7 @@ class ConfigDialog(QDialog):
 
     def _save_config(self):
         self.config["demo_mode"] = self.cb_demo.isChecked()
+        self.config["demo_moves_motor"] = self.cb_demo_motor.isChecked()
         self.config["gpib_id"] = self.txt_gpib.text().strip()
         self.config["baud"] = self.cb_baud.currentText()
         self.config["termination"] = self.cb_term.currentText()
@@ -242,7 +286,13 @@ class ConfigDialog(QDialog):
         except ValueError: self.config["z_focus"] = 0
         
         try: self.config["motor_steps_rev"] = int(self.txt_motor_steps.text())
-        except ValueError: self.config["motor_steps_rev"] = 3200
+        except ValueError: self.config["motor_steps_rev"] = 800
+
+        try:
+            self.config["safe_v_min"] = float(self.txt_safe_vmin.text())
+            self.config["safe_v_max"] = float(self.txt_safe_vmax.text())
+        except ValueError:
+            pass # Si el usuario introdujo texto inválido, conserva el valor anterior
 
         self.config["calib_mode"] = self.cb_calib_mode.currentText()
             
@@ -313,3 +363,24 @@ class ConfigDialog(QDialog):
             self._save_config() # Guardamos la fecha en la UI
         else:
             QMessageBox.warning(self, "Calibración Cancelada", "El barrido óptico fue interrumpido.")
+
+    def _start_jog(self, direction):
+        if self.controller and hasattr(self.controller, 'motor') and self.controller.motor:
+            if not self.controller.motor.is_homed:
+                QMessageBox.warning(self, "Advertencia", "El eje Z debe enviarse a Home primero.")
+                return
+            self.current_jog_dir = direction
+            self.jog_timer.start()
+
+    def _stop_jog(self):
+        self.jog_timer.stop()
+        self.current_jog_dir = None
+
+    def _do_jog_step(self):
+        if not self.controller or not self.controller.motor or self.current_jog_dir is None:
+            return
+        # Mueve 10 pasos rápidos por cada tick del temporizador (aprox. 1/80 de revolución)
+        direction = self.controller.motor.DIR_UP if self.current_jog_dir > 0 else self.controller.motor.DIR_DOWN
+        self.controller.motor.move_relative(10, direction, speed_delay=0.005)
+        # Actualiza la etiqueta en vivo
+        self.lbl_live_z.setText(f"Posición en vivo: {self.controller.motor.current_position} pasos")

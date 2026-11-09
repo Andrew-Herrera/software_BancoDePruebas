@@ -133,7 +133,7 @@ class SolarController:
         else:
             # --- MODO ECUACIÓN (Caracterización Óptica FHL-102) ---
             P = 0.004          # Paso del husillo de bolas (4 mm/rev) en metros
-            steps_rev = int(config.get("motor_steps_rev", 3200))
+            steps_rev = int(config.get("motor_steps_rev", 800))
             PASOS_POR_METRO = steps_rev / P 
             
             H_1SOL = 0.04915   # 49.15 mm de distancia focal caracterizada

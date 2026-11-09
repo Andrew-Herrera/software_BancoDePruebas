@@ -41,6 +41,9 @@ class InstrumentWorker(QThread):
         error_message = None
         n_cycles = 1
         
+        # Mantener la compatibilidad con la configuración actual.
+        config = self.controller.file_manager.load_json_config()
+        
         try:
             # ==========================================
             # 1. LECTURA Y VALIDACIÓN DE PARÁMETROS
@@ -66,6 +69,18 @@ class InstrumentWorker(QThread):
                 "compliance": compliance,
                 "nplc": nplc,
             }
+
+            # Leer límites de seguridad configurados por el administrador
+            safe_v_min = float(config.get("safe_v_min", -2.0))
+            safe_v_max = float(config.get("safe_v_max", 5.0))
+                
+            # Validar contra los límites dinámicos
+            if not safe_v_min <= v_start <= safe_v_max:
+                raise ValueError(f"Seguridad: La tensión inicial debe estar entre {safe_v_min} V y {safe_v_max} V.")
+            if not safe_v_min <= v_stop <= safe_v_max:
+                raise ValueError(f"Seguridad: La tensión final debe estar entre {safe_v_min} V y {safe_v_max} V.")
+            if not safe_v_min <= v_bias <= safe_v_max:
+                raise ValueError(f"Seguridad: La tensión de polarización debe estar entre {safe_v_min} V y {safe_v_max} V.")
             
             for name, value in numeric_values.items():
                 if not math.isfinite(value):
@@ -84,14 +99,6 @@ class InstrumentWorker(QThread):
             if not 0.01 <= nplc <= 10:
                 raise ValueError("El NPLC debe estar entre 0.01 y 10.")
                 
-            # Estos límites corresponden al rango de tensión contemplado por el driver modificado.
-            if not -20.0 <= v_start <= 20.0:
-                raise ValueError("La tensión inicial debe estar entre -20 y 20 V.")
-            if not -20.0 <= v_stop <= 20.0:
-                raise ValueError("La tensión final debe estar entre -20 y 20 V.")
-            if not -20.0 <= v_bias <= 20.0:
-                raise ValueError("La tensión de polarización debe estar entre -20 y 20 V.")
-                
             if stress_mode and self.is_demo:
                 pass
                 
@@ -108,7 +115,10 @@ class InstrumentWorker(QThread):
                 
             # Referenciar el motor si está inicializado.
             motor = getattr(self.controller, "motor", None)
-            if motor is not None:
+            demo_moves_motor = config.get("demo_moves_motor", False)
+            
+            # NUEVO: Solo mueve el motor si NO es demo, o si ES demo pero el usuario lo permitió
+            if motor is not None and (not self.is_demo or demo_moves_motor):
                 motor.home()
                 # Leemos la irradiancia objetivo de los parámetros
                 target_irr = float(self.params.get("irradiance", 1000.0))
@@ -157,7 +167,7 @@ class InstrumentWorker(QThread):
                         v_real = float(v_meas)
 
                     current_sweep_data.append((v_real, float(i_meas)))
-                    self.point_received.emit(sweep_idx, "Fwd", v_real, float(i_meas)) # O "Rev" en la vuelta
+                    self.point_received.emit(sweep_idx, "Fwd", v_real, float(i_meas))
                     
                 # Guardar sólo barridos completados.
                 if self.is_running and current_sweep_data:
@@ -244,7 +254,7 @@ class InstrumentWorker(QThread):
                 }
                 cancelled = not self.is_running
                 self.finished.emit(all_curves, stats, cancelled)
-
+                
     def _read_temperature(self):
         """Lee la temperatura ambiental y superficial si existe el sensor."""
         if self.is_demo:

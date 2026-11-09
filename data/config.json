@@ -13,6 +13,7 @@
     "b_per_hr": 10,
     "v_bias": 0.0,
     "demo_mode": true,
+    "demo_moves_motor": false,
     "gpib_id": "24",
     "baud": "9600",
     "termination": "\\r\\n",
@@ -21,11 +22,15 @@
     "sensor": "BPW20RF",
     "last_calib": "2026-04-09",
     "remind_days": 10,
+    "motor_steps_rev": 800,
     "graph_polarity": "Reverse (Quadrant III)",
     "strict_validation": true,
     "lang": "Español",
     "dark_mode": true,
     "touch_mode": true,
     "last_author": "andrew_herrera",
-    "z_focus": 0
+    "z_focus": 0,
+    "safe_v_min": -0.5,
+    "safe_v_max": 5.0,
+    "calib_mode": "Tabla (Interpolación)"
 }

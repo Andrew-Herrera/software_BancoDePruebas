@@ -45,14 +45,18 @@ class ComparisonDialog(QDialog):
         main_layout.addLayout(filter_layout)
         
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Sustrato / Celda", "Voc[V]", "Isc[mA]", "Jsc[mA/cm²]", "FF[%]", "η[%]", "Fecha"])
-        
-        self.tree.setColumnWidth(0, 400)
-        self.tree.setColumnWidth(1, 75)
-        self.tree.setColumnWidth(2, 75)
+        self.tree.setHeaderLabels([
+            "Sustrato / Celda", "Voc [V]", "Isc[mA]", "Jsc[mA/cm²]", 
+            "FF[%]", "Pmax[mW]", "η[%]", "Temp (Amb/Obj)", "Fecha"
+        ])
+        self.tree.setColumnWidth(0, 280)
+        self.tree.setColumnWidth(1, 70)
+        self.tree.setColumnWidth(2, 70)
         self.tree.setColumnWidth(3, 85)
-        self.tree.setColumnWidth(4, 75)
-        self.tree.setColumnWidth(5, 75)
+        self.tree.setColumnWidth(4, 70)
+        self.tree.setColumnWidth(5, 80) # Pmax
+        self.tree.setColumnWidth(6, 70) # Eficiencia
+        self.tree.setColumnWidth(7, 110) # Temperaturas
         self.tree.header().setStretchLastSection(True)
         
         self.tree.itemChanged.connect(self._on_item_changed)
@@ -109,8 +113,7 @@ class ComparisonDialog(QDialog):
 
             if group_key not in groups:
                 parent_item = QTreeWidgetItem()
-                # TÍTULO LIMPIO (Sin fecha aquí)
-                parent_item.setText(0, f"{holder} Celda {celda} | ({irr} W/m² - T.Amb: {t_amb}°C - T.Sup: {t_obj}°C)")
+                parent_item.setText(0, f"{holder} | Celda {celda} | {irr} W/m²")
                 parent_item.setFlags(parent_item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 parent_item.setCheckState(0, Qt.CheckState.Unchecked)
                 
@@ -133,20 +136,30 @@ class ComparisonDialog(QDialog):
             for local_idx, row in enumerate(sweeps, start=1):
                 exp_id = row.get("exp_id")
                 child = QTreeWidgetItem(parent_item)
-                
                 sentido_db = row.get("tipo_prueba", "Ida")
                 dir_short = "Rev" if "Vuelta" in sentido_db or "Histéresis" in sentido_db else "Fwd"
-                child.setText(0, f"Barrido {local_idx} ({dir_short})")
-                
-                child.setText(1, self._format_metric(row.get('voc'), 3))
-                child.setText(2, self._format_metric(row.get('isc'), 2, 1000.0))
-                child.setText(3, self._format_metric(row.get('jsc'), 2))
-                child.setText(4, self._format_metric(row.get('ff'), 1))
-                child.setText(5, self._format_metric(row.get('eficiencia'), 2))
-                child.setText(6, str(row.get("fecha_hora", ""))[:16])
+                voc = row.get('voc')
+                isc = row.get('isc')
+                ff = row.get('ff')
+                pmax_val = (voc * isc * (ff/100.0) * 1000.0) if (voc and isc and ff) else None
 
-                for col in range(1, 6):
-                    child.setTextAlignment(col, Qt.AlignmentFlag.AlignCenter)
+                child.setText(0, f"Barrido {local_idx} ({dir_short})")
+                child.setText(1, self._format_metric(voc, 3))
+                child.setText(2, self._format_metric(isc, 2, 1000.0))
+                child.setText(3, self._format_metric(row.get('jsc'), 2))
+                child.setText(4, self._format_metric(ff, 1))
+                child.setText(5, self._format_metric(pmax_val, 2)) # Columna Pmax
+                child.setText(6, self._format_metric(row.get('eficiencia'), 2))
+                
+                # Temperaturas combinadas
+                t_amb = row.get("temperatura_amb", 25.0)
+                t_obj = row.get("temperatura_obj", 25.0)
+                child.setText(7, f"{t_amb:.1f}° / {t_obj:.1f}°")
+                
+                child.setText(8, str(row.get("fecha_hora", ""))[:16])
+                
+                for col in range(1, 8):
+                    child.setTextAlignment(col, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
                 child.setData(0, Qt.ItemDataRole.UserRole, exp_id)
                 child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)

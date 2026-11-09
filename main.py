@@ -28,11 +28,11 @@ def main():
 
     config = file_manager.load_json_config()
     gpib_id = config.get("gpib_id", "24")
-    pasos_rev = int(config.get("motor_steps_rev", 3200))
+    pasos_rev = int(config.get("motor_steps_rev", 800))
 
     # 1. Inicializar Hardware
     keithley_driver = KeithleyDriver(gpib_id=gpib_id)
-    motor = MotorDriver(pulsos_por_vuelta=pasos_rev, vueltas_maximas=23.5)
+    motor = MotorDriver(pulsos_por_vuelta=pasos_rev, vueltas_maximas=22.5)
     thermal = ThermalSensor(bus_number=1)                            
 
     # 2. Inyectar en el controlador central
