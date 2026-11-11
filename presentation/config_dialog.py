@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QFormLayout, QComboBox, QCheckBox, QLineEdit, QPushButton,
     QMessageBox,QLabel
 )
+from PySide6.QtCore import QTimer
 from presentation.touch_keyboard import TouchKeyboard
 
 class ConfigDialog(QDialog):
@@ -96,7 +97,6 @@ class ConfigDialog(QDialog):
         self.btn_z_down = QPushButton("▼ Alejar (Bajar)")
         
         # Lógica para mantener presionado (QTimer)
-        from PySide6.QtCore import QTimer
         self.jog_timer = QTimer(self)
         self.jog_timer.setInterval(100) # Se ejecuta cada 100 milisegundos
         self.jog_timer.timeout.connect(self._do_jog_step)
@@ -114,7 +114,8 @@ class ConfigDialog(QDialog):
         self.lbl_live_z = QLabel("Posición en vivo: 0 pasos")
         self.lbl_live_z.setStyleSheet("font-weight: bold; color: #1976D2;")
         
-        self.txt_motor_steps = self._create_input("800") 
+        self.cb_motor_steps = QComboBox()
+        self.cb_motor_steps.addItems(["200", "400", "800", "1600", "3200"])
         
         # El campo de Z focal ahora es SOLO de lectura
         self.txt_z_focus = QLineEdit("0")
@@ -130,7 +131,7 @@ class ConfigDialog(QDialog):
         f_cnc.addRow(self.btn_home)
         f_cnc.addRow("Control Manual Z (Mantener presionado):", box_jog)
         f_cnc.addRow("", self.lbl_live_z) # Muestra la posición actual
-        f_cnc.addRow("Pasos por revolución (Micropasos):", self.txt_motor_steps)
+        f_cnc.addRow("Pasos por revolución (SW1-SW3):", self.cb_motor_steps)
         f_cnc.addRow("Z focal guardado (pasos):", self.txt_z_focus)
         f_cnc.addRow("Modo de Irradiancia:", self.cb_calib_mode) 
         f_cnc.addRow(self.btn_save_z)
@@ -258,7 +259,8 @@ class ConfigDialog(QDialog):
         self.cb_strict.setChecked(self.config.get("strict_validation", True))
         
         self.txt_z_focus.setText(str(self.config.get("z_focus", 0)))
-        self.txt_motor_steps.setText(str(self.config.get("motor_steps_rev", 3200)))
+        steps_val = str(self.config.get("motor_steps_rev", 800))
+        self.cb_motor_steps.setCurrentText(steps_val)
         self.cb_calib_mode.setCurrentText(self.config.get("calib_mode", "Tabla (Interpolación)"))
 
         self.txt_safe_vmin.setText(str(self.config.get("safe_v_min", -2.0)))
@@ -285,7 +287,7 @@ class ConfigDialog(QDialog):
         try: self.config["z_focus"] = int(self.txt_z_focus.text())
         except ValueError: self.config["z_focus"] = 0
         
-        try: self.config["motor_steps_rev"] = int(self.txt_motor_steps.text())
+        try: self.config["motor_steps_rev"] = int(self.cb_motor_steps.currentText())
         except ValueError: self.config["motor_steps_rev"] = 800
 
         try:
@@ -306,52 +308,11 @@ class ConfigDialog(QDialog):
         self.accept()
 
     def _run_calibration_routine(self):
-        """Inicia el barrido óptico mediante el CalibrationWorker."""
-        if not self.controller or not getattr(self.controller, 'motor', None) or not getattr(self.controller, 'driver', None):
-            QMessageBox.critical(self, "Error de Hardware", "El motor o la Keithley no están inicializados.")
-            return
-            
-        try:
-            z_limit = int(self.txt_z_focus.text())
-        except ValueError:
-            QMessageBox.warning(self, "Error", "Guarde primero un límite Z válido focalizado en la celda.")
-            return
-            
-        if z_limit <= 0:
-            QMessageBox.warning(self, "Error", "El límite Z debe ser mayor a cero para realizar un barrido.")
-            return
-
-        reply = QMessageBox.question(
-            self, "Calibración Óptica", 
-            f"¿Desea iniciar la rutina de calibración?\n\nEl sensor BPW20RF debe estar conectado. El motor escaneará desde Home hasta {z_limit} pasos.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        self.calib_worker = CalibrationWorker(
+            controller=self.controller, 
+            z_limit=z_limit, 
+            num_samples=20  # Modificable si se requiere cambiar la resolución
         )
-        
-        if reply == QMessageBox.StandardButton.Yes:
-            from PySide6.QtWidgets import QProgressDialog
-            from logic.calibration_worker import CalibrationWorker
-            
-            # Crear barra de progreso modal
-            self.progress_dlg = QProgressDialog("Inicializando...", "Cancelar", 0, z_limit, self)
-            self.progress_dlg.setWindowTitle("Calibración Óptica")
-            self.progress_dlg.setWindowModality(Qt.WindowModality.WindowModal)
-            self.progress_dlg.setMinimumDuration(0)
-            
-            # Instanciar el worker
-            self.calib_worker = CalibrationWorker(self.controller, z_limit=z_limit, step_increment=800)
-            
-            # Conectar señales
-            self.calib_worker.progress.connect(
-                lambda curr, total, msg: (self.progress_dlg.setValue(curr), self.progress_dlg.setLabelText(msg))
-            )
-            self.calib_worker.finished.connect(self._on_calibration_finished)
-            self.calib_worker.error.connect(
-                lambda e: QMessageBox.critical(self, "Error de Calibración", f"Fallo durante el barrido:\n{e}")
-            )
-            self.progress_dlg.canceled.connect(self.calib_worker.stop)
-            
-            # Iniciar
-            self.calib_worker.start()
 
     def _on_calibration_finished(self, success: bool):
         self.progress_dlg.close()

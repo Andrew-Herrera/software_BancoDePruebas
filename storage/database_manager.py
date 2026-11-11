@@ -235,9 +235,14 @@ class DatabaseManager:
             return {}
 
     def save_calibration_data(self, data: list):
+        """Reemplaza la calibración anterior guardando únicamente el barrido más reciente."""
         with self._get_connection() as conn:
             cursor = conn.cursor()
+            
+            # 1. Elimina todos los registros de calibraciones previas
             cursor.execute("DELETE FROM calibracion") 
+            
+            # 2. Inserta la nueva serie (pasos, irradiancia, corriente_sensor)
             cursor.executemany("""
             INSERT INTO calibracion (numero_pasos, irradiancia_medida, corriente_sensor)
             VALUES (?, ?, ?)

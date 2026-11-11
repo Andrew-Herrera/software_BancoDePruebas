@@ -15,11 +15,14 @@
     "demo_mode": true,
     "demo_moves_motor": false,
     "gpib_id": "24",
+    "safe_v_min": -0.5,
+    "safe_v_max": 5.0,
     "baud": "9600",
     "termination": "\\r\\n",
     "term_route": "Front (FRONT)",
     "wire_mode": "2 Wire (LOCAL)",
     "sensor": "BPW20RF",
+    "k_sensor": 476032.0,
     "last_calib": "2026-04-09",
     "remind_days": 10,
     "motor_steps_rev": 800,
@@ -30,7 +33,5 @@
     "touch_mode": true,
     "last_author": "andrew_herrera",
     "z_focus": 0,
-    "safe_v_min": -0.5,
-    "safe_v_max": 5.0,
-    "calib_mode": "Tabla (Interpolación)"
+    "calib_mode": "Ecuación (FHL-102)"
 }

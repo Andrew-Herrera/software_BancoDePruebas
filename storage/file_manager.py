@@ -52,7 +52,8 @@ class FileManager:
             
             # Metrología y UI
             "sensor": "BPW20RF",
-            "last_calib": "2026-04-09",
+            "k_sensor": 476032.0,
+            "last_calib": "2026-05-03",
             "remind_days": 10,
             "motor_steps_rev": 800,   
             "graph_polarity": "Direct (PV - Quadrant I)",

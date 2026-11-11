@@ -104,58 +104,75 @@ class SolarController:
 
     def calculate_motor_steps(self, target_irradiance: float) -> int:
         """
-        Calcula la posición del motor en pasos para alcanzar la irradiancia objetivo.
-        Soporta modo 'Tabla' (interpolación) o 'Ecuacion'.
+        Calcula la posición Z (en pasos) requerida para la irradiancia objetivo.
+        Soporta los modos: 'Tabla (Interpolación)' y 'Ecuación (FHL-102)'.
         """
         if target_irradiance <= 0:
-            return 0 # Si pide oscuridad, se envía el motor a Home.
-        
+            return 0  # 0 W/m² (Oscuridad) envía el motor a Home (Z = 0)
+
         config = self.file_manager.load_json_config()
-        # z_limit representa la posición focal guardada por el usuario, que 
-        # asumiremos es el punto óptimo para 1 Sol (1000 W/m2).
-        z_limit = int(config.get("z_focus", 20000)) 
         calc_mode = config.get("calib_mode", "Tabla (Interpolación)")
-        
+
+        motor = getattr(self, "motor", None)
+
+        if motor is not None:
+            # Lee dinámicamente el límite físico exacto con el que fue instanciado el motor (ej. 22.5 o 23.0 vueltas)
+            max_physical = motor.max_steps_physical 
+        else:
+            # Respaldo solo en caso de que el motor no esté inicializado
+            steps_rev = int(config.get("motor_steps_rev", 800))
+            vueltas_cfg = float(config.get("vueltas_maximas", 22.5))
+            max_physical = int(vueltas_cfg * steps_rev)
+
+        z_focus = int(config.get("z_focus", 0))
+        if z_focus <= 0:
+            z_focus = max_physical
+
+        # =========================================================================
+        # OPCIÓN 1: MODO TABLA (Empírico - Requiere datos guardados en BD)
+        # =========================================================================
         if "Tabla" in calc_mode:
-            calib_data = self.db.get_calibration_data() 
+            calib_data = self.db.get_calibration_data()
             if not calib_data:
-                print("No hay datos de calibración. Usando límite Z focal por defecto.")
-                raise RuntimeError("No hay tabla de calibración guardada. Realiza el barrido óptico primero.")
-                
+                raise RuntimeError(
+                    "No existe una tabla de calibración guardada.\n"
+                    "Por favor, ejecute el 'Protocolo de Calibración' con el sensor BPW20RF en la pestaña Metrología."
+                )
+
             pasos_arr = np.array([row['numero_pasos'] for row in calib_data])
             irr_arr = np.array([row['irradiancia_medida'] for row in calib_data])
-            
+
+            # Aseguramos orden ascendente de irradiancia para np.interp
             sort_idx = np.argsort(irr_arr)
             target_steps = np.interp(target_irradiance, irr_arr[sort_idx], pasos_arr[sort_idx])
-            
             return max(0, int(target_steps))
-            
+
+        # =========================================================================
+        # OPCIÓN 2: MODO ECUACIÓN (Analítico - Basado en caracterización FHL-102)
+        # =========================================================================
         else:
-            # --- MODO ECUACIÓN (Caracterización Óptica FHL-102) ---
-            P = 0.004          # Paso del husillo de bolas (4 mm/rev) en metros
-            steps_rev = int(config.get("motor_steps_rev", 800))
-            PASOS_POR_METRO = steps_rev / P 
-            
-            H_1SOL = 0.04915   # 49.15 mm de distancia focal caracterizada
-            K_OPT = 1500.0
-            N_EXP = 1.85
-            H0_OFFSET = 0.02
-            
+            # 1. Configuración Cinemática (Husillo SFU8010)
+            p_husillo_m = float(config.get("spindle_pitch_m", 0.010))  # 10 mm/rev (SFU8010)
+            steps_rev = int(config.get("motor_steps_rev", 800))       # Leído del ComboBox (SW1-SW3)
+            pasos_por_metro = steps_rev / p_husillo_m                   # Pasos por metro de recorrido
+
+            # 2. Constantes Ópticas Caracterizadas (FHL-102 + BPW20RF)
+            H_1SOL = 0.04915    # 49.15 mm: Distancia requerida para 1 Sol (1000 W/m²)
+            K_OPT = 1500.0      # Constante de regresión experimental
+            N_EXP = 1.85        # Exponente de atenuación 'n'
+            H0_OFFSET = 0.02    # Offset h0 (20 mm)
+
+            # 3. Cálculo de la distancia objetivo h (en metros)
             if target_irradiance == 1000.0:
                 h_destino = H_1SOL
             else:
-                # Limitamos G para evitar raíces negativas o divisiones por cero
                 g_safe = max(1.0, target_irradiance)
-                h_destino = (K_OPT / g_safe)**(1.0 / N_EXP) - H0_OFFSET
-                
-            # Calculamos la diferencia de altura respecto al foco calibrado (1 Sol).
-            # Si h_destino > H_1SOL (ej. 500 W/m2), delta_h es positivo (estamos más lejos).
+                h_destino = (K_OPT / g_safe) ** (1.0 / N_EXP) - H0_OFFSET
+
+            # 4. Cálculo del delta de posición respecto a Z_focal (1 Sol)
+            # Si h_destino > H_1SOL (ej. 500 W/m²), la muestra debe estar MÁS LEJOS (más abajo).
+            # Como alejarse implica reducir Z, la diferencia delta_h es negativa sobre Z_focal.
             delta_h = h_destino - H_1SOL
-            
-            # Convertimos la diferencia lineal en pasos. 
-            # Como acercar la celda (distancia menor) requiere pasos positivos (subir),
-            # restamos la diferencia multiplicada por la constante mecánica.
-            target_steps = z_limit + int(round(-delta_h * PASOS_POR_METRO))
-            
-            # Limitamos el mínimo a 0 para no estrellar el mecanismo contra la base
+            target_steps = z_focus + int(round(-delta_h * pasos_por_metro))
+
             return max(0, target_steps)
